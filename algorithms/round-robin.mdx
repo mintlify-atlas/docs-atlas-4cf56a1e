@@ -1,0 +1,101 @@
+---
+title: "Round Robin scheduling with time quantum"
+description: "Round Robin gives each process a fixed time quantum in turn, ensuring fair CPU sharing and no starvation. Best suited for interactive, time-sharing workloads."
+---
+
+Round Robin (RR) is a preemptive scheduling algorithm designed for fair time-sharing. The CPU cycles through all ready processes in order, giving each one a fixed slice of time called the **quantum**. When a process exhausts its quantum without finishing, it returns to the back of the ready queue and waits for its next turn. This ensures every process makes regular forward progress regardless of burst length.
+
+<Warning>
+The Round Robin simulation loop in `rr.c` is left commented out as a student implementation exercise. The `planificarRR` function opens the output file and closes it, but does not yet produce scheduling output until the loop body is completed. The structure and scaffolding are in place — you need to uncomment and fill in the loop.
+</Warning>
+
+<Note>
+The default quantum is **4 time units**, hard-coded in `main.c`. You can change this value by modifying `int quantum = 4;` in the `run` function before recompiling.
+</Note>
+
+## How it works
+
+Before the Round Robin simulation begins, `planificarFCFS` runs first to sort processes by arrival time. This establishes the initial queue order so that processes that arrived earlier are visited first in the very first cycle.
+
+```c
+void planificarRR(procesos_t* procesos, int quantum, const char* outputPath);
+```
+
+The function opens `outputPath` via `prepararFicheroSalida` (writing the CSV header), then runs the Round Robin loop. The `nextProcess` helper selects the next ready process in cyclic order, skipping processes that have not arrived yet or have already finished. Each time slice produces one `RunFrame` written via `guardarFrame`.
+
+The intended frame structure for each execution slice is:
+
+```c
+RunFrame rf = {
+    .id            = p->id,
+    .tiempoLlegada = p->tiempoLlegada,
+    .duracion      = context.time - startTime,
+    .inicio        = startTime,
+    .fin           = context.time,
+};
+guardarFrame(output, &rf);
+```
+
+From `main.c`, the full invocation sequence is:
+
+```c
+int quantum = 4;
+planificarFCFS(procesos);                    // establish arrival order
+planificarRR(procesos, quantum, output);     // run the simulation
+```
+
+## Running Round Robin
+
+Pass `rr` as the algorithm argument along with your binary process file:
+
+```bash
+./planificador rr <archivo.bin>
+```
+
+The scheduler reads processes from `<archivo.bin>`, sorts them by arrival time, runs the Round Robin simulation with a quantum of 4, and writes results to `./data/rr_procesos.csv` by default.
+
+To write output to a different directory, use the `-o` flag:
+
+```bash
+./planificador -o ./results rr <archivo.bin>
+```
+
+## Output file
+
+Results are written to `rr_procesos.csv`. Because RR is preemptive, a single process may appear on **multiple rows** — one row per execution slice.
+
+| Column | Description |
+|---|---|
+| `ID Proceso` | Process identifier |
+| `Tiempo de Llegada` | Arrival time |
+| `Duración de la Ráfaga` | Duration of this execution slice |
+| `Inicio de Ejecución` | Start time of this slice |
+| `Fin de Ejecución` | End time of this slice |
+
+Example output for three processes with quantum 4:
+
+```
+ID Proceso,Tiempo de Llegada,Duración de la Ráfaga,Inicio de Ejecución,Fin de Ejecución
+1,0,4,0,4
+2,0,4,4,8
+3,1,4,8,12
+1,0,2,12,14
+```
+
+## Pros and cons
+
+**Advantages**
+
+- **Fair**: every ready process receives CPU time within at most `(n - 1) × quantum` ticks, where `n` is the number of processes.
+- **No starvation**: the cyclic order guarantees all processes make progress.
+- Well-suited for interactive and time-sharing systems where response time matters more than throughput.
+
+**Disadvantages**
+
+- Context-switch overhead increases as the quantum shrinks; very small quanta spend more time switching than executing.
+- Average turnaround time is typically worse than SJF because short jobs may have to wait through multiple full cycles.
+- A quantum that is too large degrades toward FCFS behavior.
+
+<Tip>
+When analyzing results, compare RR's Gantt chart against SJF's. SJF will show lower average wait time, but RR will show more uniform response times — a classic throughput vs. fairness trade-off.
+</Tip>

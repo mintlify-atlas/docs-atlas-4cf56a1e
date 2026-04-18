@@ -1,0 +1,286 @@
+---
+title: "Data structures and C API reference"
+description: "Reference for the Proceso, procesos_t, RunFrame, and context_t structs in proceso.h, with all public functions, macros, and per-algorithm scheduling signatures."
+---
+
+The scheduler's core types and utility functions are declared in `Planificadores/modules/proceso.h` and implemented in `proceso.c`. All algorithm modules depend on these types. This page documents each struct, macro, and public function.
+
+---
+
+## Structs
+
+### `Proceso`
+
+Represents a single schedulable process. Instances are read directly from binary input files using `fread`, so the layout must match the file format exactly.
+
+```c
+typedef struct {
+    int id;
+    int tiempoLlegada;
+    int duracionRafaga;
+    int prioridad;
+} Proceso;
+```
+
+<ResponseField name="id" type="int" required>
+  Unique numeric identifier for the process.
+</ResponseField>
+
+<ResponseField name="tiempoLlegada" type="int" required>
+  Arrival time — the simulation tick at which the process becomes available for scheduling.
+</ResponseField>
+
+<ResponseField name="duracionRafaga" type="int" required>
+  CPU burst duration in time units. Algorithms that mutate this field (e.g. Round Robin) decrement it as the process executes. A value of `0` means the process has finished.
+</ResponseField>
+
+<ResponseField name="prioridad" type="int" required>
+  Scheduling priority. Lower numeric values indicate higher priority in the `prioridad` algorithm. Unused by FCFS, SJF, and RR.
+</ResponseField>
+
+---
+
+### `procesos_t`
+
+A heap-allocated array wrapper that pairs a pointer to a `Proceso` array with its element count. All public functions that accept a process list expect this type.
+
+```c
+typedef struct procesos_s {
+    Proceso* ptr;
+    size_t size;
+} procesos_t;
+```
+
+<ResponseField name="ptr" type="Proceso*" required>
+  Pointer to the contiguous array of `Proceso` values. Allocated by `procesos_new` and freed by `procesos_free`.
+</ResponseField>
+
+<ResponseField name="size" type="size_t" required>
+  Number of elements in the array.
+</ResponseField>
+
+---
+
+### `RunFrame`
+
+Records a single execution interval for one process. `guardarFrame` writes one `RunFrame` as a CSV row.
+
+```c
+typedef struct RunFrame_s {
+    int          id;
+    int          tiempoLlegada;
+    unsigned int duracion;
+    unsigned int inicio;
+    unsigned int fin;
+} RunFrame;
+```
+
+<ResponseField name="id" type="int" required>
+  Process identifier, copied from `Proceso.id`.
+</ResponseField>
+
+<ResponseField name="tiempoLlegada" type="int" required>
+  Arrival time, copied from `Proceso.tiempoLlegada`.
+</ResponseField>
+
+<ResponseField name="duracion" type="unsigned int" required>
+  Duration of this execution slice. For non-preemptive algorithms this equals the full burst; for RR and preemptive priority it equals the quantum or remaining burst, whichever is smaller.
+</ResponseField>
+
+<ResponseField name="inicio" type="unsigned int" required>
+  Simulation tick at which this execution interval started.
+</ResponseField>
+
+<ResponseField name="fin" type="unsigned int" required>
+  Simulation tick at which this execution interval ended. Always `inicio + duracion`.
+</ResponseField>
+
+---
+
+### `context_t`
+
+Auxiliary structure that tracks the scheduler's current state between ticks. Used internally by the preemptive priority and Round Robin implementations.
+
+```c
+typedef struct context_s {
+    int          process;
+    int          prevProcess;
+    unsigned int time;
+    unsigned int prevTime;
+} context_t;
+```
+
+<ResponseField name="process" type="int" required>
+  Index of the currently executing process, or `NO_PROCESS_READY` / `DONE_PROCESSING` when no process is running.
+</ResponseField>
+
+<ResponseField name="prevProcess" type="int" required>
+  Index of the process that ran in the previous tick. Used to detect context switches and emit `RunFrame` records.
+</ResponseField>
+
+<ResponseField name="time" type="unsigned int" required>
+  Current simulation time.
+</ResponseField>
+
+<ResponseField name="prevTime" type="unsigned int" required>
+  Simulation time at the start of the current execution interval.
+</ResponseField>
+
+---
+
+## Macros
+
+```c
+#define NO_PROCESS_READY (-1)
+#define DONE_PROCESSING  (-2)
+```
+
+| Macro | Value | Meaning |
+|---|---|---|
+| `NO_PROCESS_READY` | `-1` | No eligible process exists at the current tick (all processes have either not arrived yet or have already finished). |
+| `DONE_PROCESSING` | `-2` | All processes in the list have completed execution. |
+
+A `context_t` can be zero-initialised with the convenience macro:
+
+```c
+#define CONTEXT_INIT \
+    { .process = NO_PROCESS_READY, .prevProcess = NO_PROCESS_READY, \
+      .time = 0, .prevTime = 0, }
+```
+
+---
+
+## Public functions
+
+### Memory management
+
+#### `procesos_new`
+
+```c
+procesos_t* procesos_new(size_t numProcesos);
+```
+
+Allocates a new `procesos_t` with `numProcesos` zero-initialised `Proceso` slots. Returns `NULL` on allocation failure.
+
+#### `procesos_free`
+
+```c
+void procesos_free(procesos_t* p);
+```
+
+Frees the inner array (`p->ptr`) and then the `procesos_t` wrapper itself. Safe to call with `NULL`.
+
+---
+
+### Array access
+
+#### `procesos_get`
+
+```c
+Proceso* procesos_get(const procesos_t* p, size_t i);
+```
+
+Returns a pointer to the `Proceso` at index `i`, or `NULL` if `i >= p->size`. Asserts that `p` is valid before accessing memory.
+
+---
+
+### Validation helpers
+
+#### `procesos_is_valid`
+
+```c
+bool procesos_is_valid(const procesos_t* p);
+```
+
+Returns `true` when `p` is non-null, `p->ptr` is non-null, and `p->size > 0`. Use this before passing a list to a scheduling function.
+
+#### `procesos_is_ready`
+
+```c
+bool procesos_is_ready(const Proceso* p, unsigned int currentTime);
+```
+
+Returns `true` when a process has arrived (`tiempoLlegada <= currentTime`) and still has burst time remaining (`duracionRafaga != 0`). Scheduling loops use this to build the ready queue at each tick.
+
+---
+
+### I/O functions
+
+#### `leerProcesosDesdeArchivoBinario`
+
+```c
+procesos_t* leerProcesosDesdeArchivoBinario(const char* nombreArchivo);
+```
+
+Opens `nombreArchivo` in binary read mode, infers the number of processes from the file size (`fileSize / sizeof(Proceso)`), allocates a `procesos_t`, and reads all records with `fread`. Returns `NULL` on any error and prints a diagnostic to `stderr`.
+
+#### `guardarProcesosEnCSV`
+
+```c
+void guardarProcesosEnCSV(const char* nombreArchivo, procesos_t* procesos);
+```
+
+Iterates over `procesos` in order, computes a `RunFrame` for each process (scheduling them back-to-back in the given order), and writes one CSV row per process. Used by FCFS, SJF, and non-preemptive priority after they have sorted the array in-place.
+
+#### `prepararFicheroSalida`
+
+```c
+FILE* prepararFicheroSalida(const char* outputPath);
+```
+
+Opens `outputPath` for writing and writes the CSV header line:
+
+```
+ID Proceso,Tiempo de Llegada,Duración de la Ráfaga,Inicio de Ejecución,Fin de Ejecución
+```
+
+Returns a `FILE*` on success, `NULL` on failure.
+
+#### `guardarFrame`
+
+```c
+void guardarFrame(FILE* f, RunFrame* rf);
+```
+
+Appends one CSV data row to `f` using the fields of `rf`. Both arguments must be non-null.
+
+---
+
+## Algorithm function signatures
+
+Each scheduling module exposes one or two public functions. All accept a pointer to a valid `procesos_t`.
+
+### FCFS (`fcfs.h`)
+
+```c
+void planificarFCFS(procesos_t* procesos);
+```
+
+Sorts `procesos` in-place by `tiempoLlegada` (ascending). After calling this, pass `procesos` to `guardarProcesosEnCSV` to write results.
+
+### SJF (`sjf.h`)
+
+```c
+void planificarSJF(procesos_t* procesos);
+```
+
+Sorts `procesos` in-place by `duracionRafaga` (ascending), breaking ties by `id` (ascending). After calling this, pass `procesos` to `guardarProcesosEnCSV`.
+
+### Priority (`prioridad.h`)
+
+```c
+void planificarPrioridades(procesos_t* procesos);
+void planificarPrioridadesPreemptive(procesos_t* procesos, const char* outputPath);
+```
+
+`planificarPrioridades` sorts `procesos` in-place by `prioridad` and delegates output to `guardarProcesosEnCSV`.
+
+`planificarPrioridadesPreemptive` runs a tick-based simulation with ageing. It opens `outputPath` directly via `prepararFicheroSalida` and writes a `RunFrame` for each execution slice.
+
+### Round Robin (`rr.h`)
+
+```c
+void planificarRR(procesos_t* procesos, int quantum, const char* outputPath);
+```
+
+Runs a tick-based Round Robin simulation with the given `quantum` (the caller in `main.c` passes `4`). Requires that `procesos` has already been sorted by arrival time — call `planificarFCFS` first. Opens `outputPath` directly and writes one `RunFrame` per time slice.

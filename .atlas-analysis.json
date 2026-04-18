@@ -1,0 +1,73 @@
+{
+  "projectType": "cli-tool",
+  "projectName": "ESM-SO Planificadores",
+  "projectDescription": "A CPU scheduling simulator implementing FCFS, SJF, Priority, and Round Robin algorithms in C, with Python-based analysis tools for generating Gantt charts and performance metrics.",
+  "theme": "aspen",
+  "primaryColor": "#2563EB",
+  "lightColor": "#DBEAFE",
+  "darkColor": "#1E3A8A",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Algorithms",
+            "pages": [
+              "algorithms/fcfs",
+              "algorithms/sjf",
+              "algorithms/priority",
+              "algorithms/round-robin"
+            ]
+          },
+          {
+            "group": "Analysis & Output",
+            "pages": [
+              "analysis/metrics",
+              "analysis/gantt",
+              "analysis/input-datasets"
+            ]
+          },
+          {
+            "group": "Reference",
+            "pages": [
+              "reference/cli",
+              "reference/data-structures",
+              "reference/build"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "First-Come, First-Served (FCFS) scheduling",
+    "Shortest Job First (SJF) scheduling",
+    "Priority scheduling with optional aging (preemptive and non-preemptive)",
+    "Round Robin (RR) scheduling with configurable quantum",
+    "Automated batch execution across multiple input datasets via shell script",
+    "Gantt chart generation using matplotlib",
+    "Performance metrics calculation (wait time, turnaround, CPU utilization, throughput)",
+    "Comparative metrics visualization across all algorithms and input types"
+  ],
+  "publicApiSurface": [
+    "planificador <algoritmo> <archivo> [-o <output_dir>] [-p]",
+    "planificarFCFS(procesos_t* procesos)",
+    "planificarSJF(procesos_t* procesos)",
+    "planificarPrioridades(procesos_t* procesos)",
+    "planificarPrioridadesPreemptive(procesos_t* procesos, const char* outputPath)",
+    "planificarRR(procesos_t* procesos, int quantum, const char* outputPath)",
+    "leerProcesosDesdeArchivoBinario(const char* nombreArchivo)",
+    "guardarProcesosEnCSV(const char* nombreArchivo, procesos_t* procesos)",
+    "run-all.sh <planificador> <input_dir> <output_dir>",
+    "python3 -m analysis.run <file> <algorithm> <input_type> [-o <output_dir>]",
+    "plot-metrics.py <metrics.jsonl> [-o <output_dir>]"
+  ]
+}

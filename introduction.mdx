@@ -1,0 +1,64 @@
+---
+title: "ESM-SO Planificadores: CPU Scheduling Simulator"
+description: "ESM-SO Planificadores is a CPU scheduling simulator in C covering FCFS, SJF, Priority, and Round Robin, paired with Python tools for Gantt charts and metrics."
+---
+
+ESM-SO Planificadores is a CPU scheduling simulator built for the Operating Systems course (ACV 1). It implements four classic scheduling algorithms in C — FCFS, SJF, Priority (preemptive and non-preemptive), and Round Robin — and pairs them with Python analysis scripts that generate Gantt charts and compare performance metrics across multiple process input distributions.
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Build the scheduler and run your first simulation in minutes
+  </Card>
+  <Card title="Algorithms" icon="diagram-project" href="/algorithms/fcfs">
+    Explore the four scheduling algorithms and their implementations
+  </Card>
+  <Card title="Analysis & Output" icon="chart-bar" href="/analysis/metrics">
+    Learn how to compute metrics and generate Gantt charts
+  </Card>
+  <Card title="CLI Reference" icon="terminal" href="/reference/cli">
+    Full command-line interface documentation for the scheduler
+  </Card>
+</CardGroup>
+
+## What this project includes
+
+The simulator is organized into two main components:
+
+- **C scheduler** (`Planificadores/`): A compiled executable that reads binary process files, runs a chosen scheduling algorithm, and outputs CSV results.
+- **Python analysis** (`scripts/`): Tools that compute performance metrics and render Gantt charts and bar-chart comparisons.
+
+<CardGroup cols={2}>
+  <Card title="FCFS" icon="arrow-right" href="/algorithms/fcfs">
+    First-Come, First-Served — simplest non-preemptive algorithm
+  </Card>
+  <Card title="SJF" icon="arrow-down-short-wide" href="/algorithms/sjf">
+    Shortest Job First — minimizes average wait time
+  </Card>
+  <Card title="Priority" icon="star" href="/algorithms/priority">
+    Priority scheduling with optional aging to prevent starvation
+  </Card>
+  <Card title="Round Robin" icon="rotate" href="/algorithms/round-robin">
+    Round Robin with time quantum for fair time-sharing
+  </Card>
+</CardGroup>
+
+## How it works
+
+<Steps>
+  <Step title="Compile the scheduler">
+    Use `make` to build the C executable from source inside `Planificadores/`.
+  </Step>
+  <Step title="Choose an algorithm and input">
+    Pass a scheduling algorithm name and a binary process file to the `planificador` executable.
+  </Step>
+  <Step title="Run batch simulations">
+    Use `run-all.sh` to execute every algorithm against every input dataset automatically.
+  </Step>
+  <Step title="Analyze results">
+    Run the Python analysis scripts to produce Gantt charts and metric comparison graphs.
+  </Step>
+</Steps>
+
+<Note>
+The scheduler is designed for Linux systems. It requires GCC, Python 3, and Make.
+</Note>

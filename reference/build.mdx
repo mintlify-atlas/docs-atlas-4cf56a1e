@@ -1,0 +1,178 @@
+---
+title: "Building and compiling the scheduler"
+description: "Compile the planificador binary with Make, build with debug symbols, clean compiled artifacts, and install the Python dependencies for analysis and plotting."
+---
+
+The scheduler is written in C and compiled with GCC via a `Makefile` located at `Planificadores/Makefile`. Analysis scripts require Python 3 with a small set of packages. This page walks you through the full build workflow from a clean checkout.
+
+## System requirements
+
+| Tool | Purpose |
+|---|---|
+| GCC | C compiler — invoked by Make |
+| Make | Drives the build via `Makefile` |
+| Python 3 | Runs `analysis.run` and `plot-metrics.py` |
+| pip | Installs Python dependencies |
+| Bash | Required to run `run-all.sh` (not `sh`) |
+
+---
+
+## Build workflow
+
+<Steps>
+  <Step title="Enter the Planificadores directory">
+    All `make` commands must be run from the `Planificadores/` directory, where the `Makefile` lives.
+
+    ```bash
+    cd Planificadores
+    ```
+  </Step>
+
+  <Step title="Compile the executable">
+    Run `make` (or `make all`) to compile `main.c` together with every `.c` file in `modules/` and produce the `planificador` binary.
+
+    ```bash
+    make
+    ```
+
+    The Makefile expands to something equivalent to:
+
+    ```bash
+    gcc -I./modules -c -o main.o main.c
+    gcc -I./modules -c -o modules/proceso.o modules/proceso.c
+    gcc -I./modules -c -o modules/fcfs.o modules/fcfs.c
+    # … one .o per source file …
+    gcc -o planificador main.o modules/proceso.o modules/fcfs.o …
+    ```
+
+    On success you will find the `planificador` executable in `Planificadores/`.
+  </Step>
+
+  <Step title="Install Python dependencies">
+    From the repository root, install the packages that `analysis.run` and `plot-metrics.py` require:
+
+    ```bash
+    pip install -r Planificadores/scripts/requirements.txt
+    ```
+
+    The `requirements.txt` pins:
+
+    | Package | Version |
+    |---|---|
+    | `matplotlib` | 3.8.3 |
+    | `pandas` | 2.2.1 |
+  </Step>
+
+  <Step title="Verify the build">
+    Confirm the binary runs and print the help text:
+
+    ```bash
+    ./planificador -h
+    ```
+
+    You should see usage information listing the available flags and algorithm names.
+  </Step>
+</Steps>
+
+---
+
+## Make targets
+
+### `make` / `make all`
+
+Compiles all source files and links the `planificador` executable. This is the default target — running `make` with no arguments is equivalent to `make all`.
+
+```bash
+make
+```
+
+```bash
+make all
+```
+
+### `make debug`
+
+Compiles with the `-g` flag to embed debug symbols. Use this when you want to step through the scheduler with `gdb` or `lldb`.
+
+```bash
+make debug
+```
+
+The resulting binary is still named `planificador` and behaves identically at runtime; it is simply larger and retains symbol information.
+
+### `make clean`
+
+Removes all compiled object files (`.o`) from `Planificadores/` and `Planificadores/modules/`, deletes the `planificador` executable, and removes the `outputs/` directory if it exists.
+
+```bash
+make clean
+```
+
+Run `make clean` before a fresh release build or when switching between normal and debug builds.
+
+---
+
+## Source structure
+
+The Makefile compiles every `.c` file it finds in two locations and links them together:
+
+```
+Planificadores/
+├── main.c               # Entry point, argument parsing, algorithm dispatch
+└── modules/
+    ├── proceso.c        # Core types, I/O helpers
+    ├── fcfs.c           # First-Come, First-Served implementation
+    ├── sjf.c            # Shortest Job First implementation
+    ├── prioridad.c      # Priority scheduling (non-preemptive + preemptive)
+    └── rr.c             # Round Robin implementation
+```
+
+The `-I./modules` compiler flag makes all headers in `modules/` available with a bare `#include "header.h"` from any source file.
+
+---
+
+## Makefile reference
+
+```makefile
+CC     = gcc
+CFLAGS = -I./modules
+
+TARGET      = planificador
+SRC_DIR     = .
+MODULES_DIR = ./modules
+SRCS        = $(wildcard $(SRC_DIR)/*.c) $(wildcard $(MODULES_DIR)/*.c)
+OBJS        = $(SRCS:.c=.o)
+DEPS        = $(wildcard $(MODULES_DIR)/*.h)
+
+all: $(TARGET)
+
+debug: CFLAGS += -g
+debug: $(TARGET)
+
+%.o: %.c $(DEPS)
+	$(CC) -c -o $@ $< $(CFLAGS)
+
+$(TARGET): $(OBJS)
+	$(CC) -o $@ $^ $(CFLAGS)
+
+.PHONY: clean
+clean:
+	rm -f $(SRC_DIR)/*.o $(MODULES_DIR)/*.o $(TARGET)
+	rm -rf $(SRC_DIR)/outputs/
+```
+
+<Note>
+  Any new `.c` file you add to `Planificadores/` or `Planificadores/modules/` is picked up automatically by the `wildcard` patterns — you do not need to edit the `Makefile`.
+</Note>
+
+<Warning>
+  Run `run-all.sh` with `bash`, not `sh`. The script uses `set -euo pipefail`, Bash arrays, and process substitution — none of which are available in POSIX `sh`. Invoking it with `sh` produces an `Illegal option -o pipefail` error immediately.
+
+  ```bash
+  # Correct
+  bash Planificadores/scripts/run-all.sh ...
+
+  # Wrong — will fail
+  sh Planificadores/scripts/run-all.sh ...
+  ```
+</Warning>

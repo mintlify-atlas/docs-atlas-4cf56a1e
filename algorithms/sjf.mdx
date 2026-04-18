@@ -1,0 +1,92 @@
+---
+title: "Shortest Job First (SJF) scheduling"
+description: "SJF runs the process with the shortest burst next, minimizing average wait time. Best when burst durations are known in advance and starvation is acceptable."
+---
+
+Shortest Job First (SJF) selects the process with the smallest burst duration (`duracionRafaga`) from those already in the ready queue and runs it to completion. Among all non-preemptive algorithms, SJF produces the minimum average waiting time for a given set of processes with known burst lengths.
+
+<Note>
+This implementation is non-preemptive. The scheduler picks the shortest available job at dispatch time, but once a process starts running it cannot be interrupted, even if a shorter job arrives later.
+</Note>
+
+## How it works
+
+When you call `planificarSJF`, the scheduler sorts the entire process list by `duracionRafaga` in ascending order. Ties (equal burst durations) are broken by `id` in ascending order, making the result deterministic.
+
+```c
+void planificarSJF(procesos_t* procesos);
+```
+
+Internally, the sort uses `qsort` with the following comparison:
+
+```c
+int compararPorDuracionRafaga(const void *a, const void *b)
+{
+    const Proceso *p1 = (const Proceso *)a;
+    const Proceso *p2 = (const Proceso *)b;
+
+    int diffRafaga = (p1->duracionRafaga > p2->duracionRafaga)
+                   - (p1->duracionRafaga < p2->duracionRafaga);
+
+    if (diffRafaga != 0)
+        return diffRafaga;
+
+    return (p1->id > p2->id) - (p1->id < p2->id);
+}
+```
+
+After sorting, `guardarProcesosEnCSV` writes processes in this order, assigning start and finish times sequentially.
+
+## Running SJF
+
+Pass `sjf` as the algorithm argument along with your binary process file:
+
+```bash
+./planificador sjf <archivo.bin>
+```
+
+The scheduler reads processes from `<archivo.bin>`, sorts them by burst duration, and writes results to `./data/sjf_procesos.csv` by default.
+
+To write output to a different directory, use the `-o` flag:
+
+```bash
+./planificador -o ./results sjf <archivo.bin>
+```
+
+## Output file
+
+Results are written to `sjf_procesos.csv` with the following columns:
+
+| Column | Description |
+|---|---|
+| `ID Proceso` | Process identifier |
+| `Tiempo de Llegada` | Arrival time |
+| `Duración de la Ráfaga` | Burst duration |
+| `Inicio de Ejecución` | Start time |
+| `Fin de Ejecución` | End time |
+
+Example output:
+
+```
+ID Proceso,Tiempo de Llegada,Duración de la Ráfaga,Inicio de Ejecución,Fin de Ejecución
+3,0,2,0,2
+1,0,4,2,6
+2,1,7,6,13
+```
+
+## Pros and cons
+
+**Advantages**
+
+- Provably optimal for minimizing average waiting time among non-preemptive algorithms with known burst lengths.
+- Short jobs receive fast turnaround, improving perceived responsiveness for lightweight tasks.
+
+**Disadvantages**
+
+- **Starvation**: processes with long bursts may wait indefinitely if a continuous stream of short jobs keeps arriving.
+- Requires burst duration to be known in advance, which is rarely possible in general-purpose operating systems.
+- Because the sort is applied once at dispatch and not updated as the CPU runs, late-arriving short processes do not preempt the currently running one.
+
+<Tip>
+Compare SJF output against FCFS output using the Python analysis scripts to see how much average wait time improves when burst durations vary widely across your dataset.
+</Tip>

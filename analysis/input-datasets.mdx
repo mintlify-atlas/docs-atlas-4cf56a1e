@@ -1,0 +1,79 @@
+---
+title: "Input datasets and process distributions"
+description: "Explore the five binary process datasets bundled with the project, what distribution each models, and how run-all.sh feeds them to every scheduling algorithm."
+---
+
+The project ships five binary files in `Planificadores/data/`. Each file encodes a set of simulated processes with a distinct arrival and burst-time distribution. Running every algorithm against every dataset lets you observe how distribution shape affects scheduling performance, which is exactly what `run-all.sh` automates.
+
+## Process struct layout
+
+Each binary file is a packed array of `Proceso` structs. The C scheduler reads fields in this order:
+
+```c
+typedef struct {
+    int id;               // Unique process identifier
+    int tiempoLlegada;    // Arrival time (time units)
+    int duracionRafaga;   // CPU burst duration (time units)
+    int prioridad;        // Priority level (lower = higher priority)
+} Proceso;
+```
+
+The scheduler reads the file with `fread`, so field order and alignment must match this layout exactly.
+
+## Available datasets
+
+<CardGroup cols={2}>
+  <Card title="procesos_gauss.bin" icon="chart-bell-curve">
+    Burst times follow a Gaussian (normal) distribution centred on a moderate duration. This dataset simulates a realistic mixed workload where most processes have similar CPU requirements with a few outliers.
+  </Card>
+  <Card title="procesos_graduales.bin" icon="arrow-trend-up">
+    Burst durations increase gradually across processes. This dataset tests how well an algorithm handles a progressively heavier workload, and is particularly revealing for SJF and priority-based schedulers.
+  </Card>
+  <Card title="procesos_rafagas.bin" icon="bolt">
+    Processes alternate between very short and very long burst lengths. This high-variance dataset stresses algorithms that do not adapt to burst size, such as FCFS, while favouring SJF and Round Robin.
+  </Card>
+  <Card title="procesos_rand.bin" icon="shuffle">
+    Arrival times and burst durations are drawn from a uniform random distribution. This dataset provides a general-purpose baseline for comparing algorithms without any systematic pattern in the input.
+  </Card>
+  <Card title="procesos_sys.bin" icon="server">
+    Modelled after a system-process workload with many short-lived processes and occasional longer ones. Useful for evaluating real-world behaviour under an operating-system-style load.
+  </Card>
+</CardGroup>
+
+## How the batch script uses the datasets
+
+`run-all.sh` iterates over every combination of algorithm and dataset automatically. Conceptually it does the following for each pair:
+
+```bash
+# Pseudocode matching run-all.sh behaviour
+for dataset in data/procesos_gauss.bin data/procesos_graduales.bin \
+               data/procesos_rafagas.bin data/procesos_rand.bin data/procesos_sys.bin; do
+
+    input_type=$(basename "$dataset" .bin | sed 's/procesos_//')
+    algo_arg="${algorithm%'_preemptive'}"   # strip suffix for preemptive variant
+    extra_args=()
+    [[ "$algorithm" == "prioridad_preemptive" ]] && extra_args=("-p")
+
+    for algorithm in fcfs sjf prioridad prioridad_preemptive rr; do
+        # 1. Run the C scheduler: algorithm name comes before the input file
+        ./planificador -o "results/${input_type}" \
+            "${extra_args[@]}" "$algo_arg" "$dataset"
+
+        # 2. Generate Gantt chart and append metrics
+        python3 -m analysis.run \
+            "results/${input_type}/${algorithm}_procesos.csv" \
+            "$algorithm" "$input_type" \
+            -o output/
+    done
+done
+```
+
+After all iterations finish, `output/metrics.jsonl` contains one line per algorithm/dataset combination — 25 entries in total — ready for `plot-metrics.py`.
+
+<Note>
+The `input_type` label passed to `analysis.run` is derived from the filename (e.g. `gauss`, `rand`). This label appears in the chart title and is stored inside `metrics.jsonl` so that `plot-metrics.py` can group bars by distribution.
+</Note>
+
+<Tip>
+You can run a single dataset manually to validate your setup before executing the full batch. Pick any file and algorithm, run the scheduler, then call `analysis.run` directly to check that both the Gantt PNG and the metrics line are generated correctly.
+</Tip>

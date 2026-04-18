@@ -1,0 +1,94 @@
+---
+title: "Performance metrics for scheduling algorithms"
+description: "Learn which metrics the analysis module computes per scheduling run, how preemptive and non-preemptive calculations differ, and how to plot comparison charts."
+---
+
+The `analysis.metrics` module reads a CSV produced by the C scheduler and derives seven performance metrics that let you compare algorithms objectively. Metrics are appended to a `metrics.jsonl` file so you can accumulate results from multiple runs before plotting.
+
+## Metrics reference
+
+Each call to `calcular_metricas` returns a dictionary keyed by the fields below. All time values are in the same unit used by the scheduler (time units).
+
+| Metric key | Description | Unit |
+|---|---|---|
+| `tiempo_espera_promedio` | Average time a process spends in the ready queue before first execution | time units |
+| `tiempo_retorno_promedio` | Average elapsed time from arrival to completion | time units |
+| `tiempo_respuesta_promedio` | Average time from arrival to first CPU allocation | time units |
+| `var_tiempo_espera` | Standard deviation of wait times across all processes | time units |
+| `max_tiempo_espera` | Longest wait time observed in the run | time units |
+| `utilizacion_cpu` | Fraction of the observation window during which the CPU was active | % |
+| `rendimiento` | Number of processes completed per unit of observed time | processes / time unit |
+
+## Preemptive vs. non-preemptive calculation
+
+The module automatically selects the correct calculation path based on the algorithm you pass. Round Robin (`rr`) and preemptive priority (`prioridad_preemptive`) use `calcular_metricas_preemptive`; all other algorithms use `calcular_metricas`.
+
+**Non-preemptive algorithms** — each row in the CSV represents one complete process execution, so metrics are computed directly:
+
+```python
+# From metrics.py
+tiempo_total_actividad_cpu = df['Duración de la Ráfaga'].sum()
+metrics['utilizacion_cpu'] = (tiempo_total_actividad_cpu / tiempo_total_observado) * 100
+metrics['rendimiento'] = len(df) / tiempo_total_observado
+```
+
+**Preemptive algorithms** — a single process can appear on multiple rows (one per time slice). The module deduplicates by process ID, keeping the first row for response/wait time and the last row for turnaround and CPU activity:
+
+```python
+# From metrics.py
+df_first_execution = df_sorted.drop_duplicates(subset='ID Proceso', keep='first')
+df_last_execution  = df_sorted.drop_duplicates(subset='ID Proceso', keep='last')
+
+metrics['tiempo_respuesta_promedio'] = (
+    df_first_execution['Inicio de Ejecución'] - df_first_execution['Tiempo de Llegada']
+).mean()
+```
+
+<Note>
+For non-preemptive algorithms, response time is assumed equal to wait time because a process is never interrupted before completion.
+</Note>
+
+## Running the metrics analysis
+
+Use `analysis.run` as the entry point. It both generates the Gantt chart and appends metrics in a single invocation:
+
+```bash
+python3 -m analysis.run <file.csv> <algorithm> <input_type> -o <output_dir>
+```
+
+Replace the placeholders:
+
+- `<file.csv>` — path to the scheduler's CSV output
+- `<algorithm>` — one of `fcfs`, `sjf`, `prioridad`, `prioridad_preemptive`, `rr`
+- `<input_type>` — label for the input distribution (e.g. `gauss`, `rand`)
+- `<output_dir>` — directory where `metrics.jsonl` is written
+
+**Example:**
+
+```bash
+python3 -m analysis.run results/rr_gauss.csv rr gauss -o output/
+```
+
+## Output: metrics.jsonl
+
+Each run appends one JSON line to `metrics.jsonl` in the output directory:
+
+```json
+{"algorithm": "rr", "input_type": "gauss", "tiempo_espera_promedio": 14.3, "tiempo_retorno_promedio": 28.7, "tiempo_respuesta_promedio": 14.3, "var_tiempo_espera": 5.12, "max_tiempo_espera": 31, "utilizacion_cpu": 96.4, "rendimiento": 0.47}
+```
+
+Because each run appends rather than overwrites, you can collect results from all algorithms and all input types in a single file before plotting.
+
+## Generating comparison charts
+
+Once you have a populated `metrics.jsonl`, use `plot-metrics.py` to produce one bar chart per metric. Each chart groups algorithms on the X axis and uses separate bars for each input type:
+
+```bash
+python3 Planificadores/scripts/plot-metrics.py metrics.jsonl -o graficos/
+```
+
+The script generates seven PNG files — one per metric — named after the metric key (e.g. `tiempo_espera_promedio.png`). The output directory is created automatically if it does not exist.
+
+<Tip>
+Run all algorithm/input combinations with `run-all.sh` first so that `metrics.jsonl` contains a complete result set before you call `plot-metrics.py`.
+</Tip>

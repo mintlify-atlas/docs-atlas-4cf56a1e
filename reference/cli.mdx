@@ -1,0 +1,196 @@
+---
+title: "CLI reference for the planificador command"
+description: "Full reference for the planificador binary: flags -h, -o, -p; algorithm values fcfs, sjf, prioridad, rr; and the run-all.sh and plot-metrics.py helper scripts."
+---
+
+The `planificador` binary is the main executable produced by the build. You invoke it with one or more optional flags, a required algorithm name, and a path to a binary input file containing serialised `Proceso` objects.
+
+## Usage
+
+```bash
+planificador [FLAGS] <algoritmo> <archivo>
+```
+
+## Flags
+
+<ParamField path="-h" type="flag">
+  Print the help text and exit immediately. No scheduling is performed.
+</ParamField>
+
+<ParamField path="-o" type="string" default="./data">
+  Output directory for the CSV files that the scheduler writes after each run. The directory must exist before you call the binary; it is **not** created automatically. Defaults to `./data` relative to the working directory.
+</ParamField>
+
+<ParamField path="-p" type="flag">
+  Enable preemptive mode. Only meaningful when you pass `prioridad` as the algorithm. When this flag is present the scheduler runs the ageing-based preemptive priority variant (`planificarPrioridadesPreemptive`). The flag is silently ignored for all other algorithms.
+</ParamField>
+
+## Positional arguments
+
+<ParamField path="algoritmo" type="string" required>
+  The scheduling algorithm to apply. Must be one of the values listed in the [Algorithms](#algorithms) section below.
+</ParamField>
+
+<ParamField path="archivo" type="string" required>
+  Path to a binary file containing packed `Proceso` structs. The file is read with `fread` — each `sizeof(Proceso)` block is decoded as one process record. See [Data structures](/reference/data-structures) for the exact memory layout of `Proceso`.
+</ParamField>
+
+## Algorithms
+
+| Value | Full name | Notes |
+|---|---|---|
+| `fcfs` | First-Come, First-Served | Non-preemptive. Processes run in arrival order. |
+| `sjf` | Shortest Job First | Non-preemptive. Selects the process with the shortest burst. |
+| `prioridad` | Priority scheduling | Non-preemptive by default; add **`-p`** for the preemptive variant. |
+| `rr` | Round Robin | Fixed quantum of 4 time units. |
+
+## Examples
+
+Run FCFS against a binary dataset and write output to the default `./data` directory:
+
+```bash
+planificador fcfs ./Planificadores/data/procesos_rand.bin
+```
+
+Run SJF and write results to a custom directory:
+
+```bash
+planificador -o ./output sjf ./Planificadores/data/procesos_rand.bin
+```
+
+Run priority scheduling in non-preemptive mode:
+
+```bash
+planificador -o ./output prioridad ./Planificadores/data/procesos_rand.bin
+```
+
+Run priority scheduling with preemptive mode enabled:
+
+```bash
+planificador -o ./output -p prioridad ./Planificadores/data/procesos_rand.bin
+```
+
+Run Round Robin:
+
+```bash
+planificador -o ./output rr ./Planificadores/data/procesos_rand.bin
+```
+
+Print help:
+
+```bash
+planificador -h
+```
+
+---
+
+## run-all.sh
+
+`run-all.sh` is a Bash automation script located at `Planificadores/scripts/run-all.sh`. It discovers all `procesos_*.bin` files in an input directory, runs every algorithm against each file, calls `analysis.run` to compute metrics, and finally calls `plot-metrics.py` to generate comparison charts.
+
+### Usage
+
+```bash
+bash Planificadores/scripts/run-all.sh <planificador> <input_dir> <output_dir>
+```
+
+<Warning>
+  You must invoke the script with `bash`, not `sh`. Running it with `sh` causes an `Illegal option -o pipefail` error because the script uses Bash-specific syntax (`set -euo pipefail`, process substitution, arrays).
+</Warning>
+
+### Arguments
+
+<ParamField path="planificador" type="string" required>
+  Path to the compiled `planificador` executable, for example `Planificadores/planificador`. The script verifies that the binary is executable before running it.
+</ParamField>
+
+<ParamField path="input_dir" type="string" required>
+  Directory containing one or more `procesos_*.bin` binary input files. The script uses `find` with `-name 'procesos_*.bin'` to locate them recursively.
+</ParamField>
+
+<ParamField path="output_dir" type="string" required>
+  Root directory where all output files are written. The script creates subdirectories per input type and algorithm automatically. A run log is written to `<output_dir>/run_all.log`.
+</ParamField>
+
+### Example
+
+```bash
+bash Planificadores/scripts/run-all.sh \
+  Planificadores/planificador \
+  ./Planificadores/data/ \
+  ./output_dir
+```
+
+Before running the script, make sure the binary has execute permission:
+
+```bash
+chmod +x Planificadores/planificador
+chmod +x Planificadores/scripts/run-all.sh
+```
+
+---
+
+## plot-metrics.py
+
+`plot-metrics.py` reads a `metrics.jsonl` file produced by `analysis.run` and generates one bar chart per metric, comparing all algorithms across all input types.
+
+### Usage
+
+```bash
+python3 Planificadores/scripts/plot-metrics.py <input> [-o <output_dir>]
+```
+
+<ParamField path="input" type="string" required>
+  Path to the `metrics.jsonl` file. Each line must be a JSON record with at least the fields `algorithm`, `input_type`, and the metric keys listed below.
+</ParamField>
+
+<ParamField path="-o" type="string">
+  Directory where chart images are saved as PNG files. If omitted, charts are displayed interactively with `matplotlib`. The directory is created automatically if it does not exist.
+</ParamField>
+
+### Metrics plotted
+
+| Field | Chart title |
+|---|---|
+| `tiempo_espera_promedio` | Tiempo Espera Promedio |
+| `tiempo_retorno_promedio` | Tiempo Retorno Promedio |
+| `tiempo_respuesta_promedio` | Tiempo Respuesta Promedio |
+| `var_tiempo_espera` | Varianza Tiempo de Espera |
+| `max_tiempo_espera` | Máximo Tiempo de Espera |
+| `utilizacion_cpu` | Utilización CPU |
+| `rendimiento` | Rendimiento |
+
+### Example
+
+```bash
+python3 Planificadores/scripts/plot-metrics.py \
+  ./output_dir/metrics.jsonl \
+  -o ./output_dir/graficos
+```
+
+---
+
+## analysis.run module
+
+`analysis.run` is a Python module invoked with `-m` that computes metrics from a scheduler CSV output file and appends a JSON record to `metrics.jsonl`.
+
+### Usage
+
+```bash
+python3 -m analysis.run <csv_file> <algorithm> <input_type> -o <output_dir>
+```
+
+Run from the `Planificadores/scripts/` directory so that Python can locate the `analysis` package:
+
+```bash
+cd Planificadores/scripts
+python3 -m analysis.run \
+  /abs/path/to/output/rand/fcfs_procesos.csv \
+  fcfs \
+  rand \
+  -o /abs/path/to/output
+```
+
+<Note>
+  `run-all.sh` calls `analysis.run` automatically for every algorithm and input combination. You only need to call it manually when you want to re-analyse a single CSV file without re-running the scheduler.
+</Note>

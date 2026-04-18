@@ -1,0 +1,90 @@
+---
+title: "Generating Gantt charts for process execution"
+description: "Understand how the analysis module builds a Gantt chart from scheduler CSV output, what each axis represents, and where the PNG file is saved."
+---
+
+A Gantt chart gives you an immediate visual picture of how the CPU was shared across processes over time. The `analysis.gantt` module reads the CSV produced by the C scheduler and plots each process's execution intervals as a horizontal bar, making it easy to spot preemption, idle gaps, and starvation at a glance.
+
+## What the chart shows
+
+The chart produced by `generar_diagrama_gantt` uses two axes:
+
+- **X axis (Tiempo)** — wall-clock simulation time. Each bar spans from `Inicio de Ejecución` to `Fin de Ejecución` for that row in the CSV.
+- **Y axis (ID Proceso)** — the process identifier. The Y axis is inverted so that the first process to arrive sits at the top, matching the conventional Gantt layout.
+
+For preemptive algorithms such as Round Robin, a single process ID can appear as multiple narrow bars at different time positions, reflecting each time slice.
+
+## Function signature
+
+```python
+# From gantt.py
+def generar_diagrama_gantt(df, titulo, output):
+    fig, ax = plt.subplots(figsize=(10, 6))
+    for index, row in df.iterrows():
+        inicio   = row['Inicio de Ejecución']
+        fin      = row['Fin de Ejecución']
+        duracion = fin - inicio
+        ax.barh(row['ID Proceso'], duracion, left=inicio,
+                color='skyblue', edgecolor='black')
+
+    ax.set_xlabel('Tiempo')
+    ax.set_ylabel('ID Proceso')
+    ax.set_title(titulo)
+    ax.invert_yaxis()
+    plt.grid(axis='x')
+    ...
+```
+
+The function accepts:
+
+| Parameter | Type | Description |
+|---|---|---|
+| `df` | `pandas.DataFrame` | CSV loaded with `pd.read_csv` |
+| `titulo` | `str` | Chart title shown above the plot |
+| `output` | `str \| None` | Output directory path; `None` opens an interactive window |
+
+## Running the Gantt analysis
+
+Use `analysis.run` as the single entry point — it generates the Gantt chart and appends metrics in one call:
+
+```bash
+python3 -m analysis.run <file.csv> <algorithm> <input_type> -o <output_dir>
+```
+
+Replace the placeholders:
+
+- `<file.csv>` — path to the scheduler's CSV output
+- `<algorithm>` — one of `fcfs`, `sjf`, `prioridad`, `prioridad_preemptive`, `rr`
+- `<input_type>` — label for the input distribution (e.g. `gauss`, `rand`)
+- `<output_dir>` — root output directory
+
+**Example:**
+
+```bash
+python3 -m analysis.run results/fcfs_sys.csv fcfs sys -o output/
+```
+
+The Gantt PNG is saved to a subdirectory that reflects the input type and algorithm:
+
+```
+output/
+└── sys/
+    └── fcfs/
+        └── gantt.png
+```
+
+<Note>
+The output subdirectory (`<output_dir>/<input_type>/<algorithm>/`) is created automatically — you do not need to create it in advance.
+</Note>
+
+## Viewing without saving
+
+If you omit the `-o` flag, `generar_diagrama_gantt` calls `plt.show()` and opens an interactive matplotlib window instead of writing a file. This is useful for quick inspection during development:
+
+```bash
+python3 -m analysis.run results/rr_gauss.csv rr gauss
+```
+
+<Tip>
+The chart title is set to `Diagrama de Gantt para Planificador <ALGORITHM> / Entrada <INPUT_TYPE>` automatically, so you can tell runs apart when reviewing multiple PNGs side by side.
+</Tip>

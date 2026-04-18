@@ -1,0 +1,124 @@
+---
+title: "Priority scheduling with aging support"
+description: "Priority scheduling runs the highest-priority process next. The preemptive mode adds aging to raise the priority of waiting processes, preventing starvation."
+---
+
+Priority scheduling assigns each process a numeric priority and always runs the highest-priority ready process next. Lower numeric values mean higher priority in this implementation. The scheduler ships in two modes: a simple non-preemptive sort and a preemptive simulation with aging that prevents long-waiting processes from starving indefinitely.
+
+## Comparison: non-preemptive vs. preemptive
+
+<Tabs>
+  <Tab title="Non-preemptive">
+    The non-preemptive mode sorts all processes once by priority before execution begins. Processes run to completion in that order. No re-scheduling occurs mid-execution.
+
+    ```c
+    void planificarPrioridades(procesos_t* procesos);
+    ```
+
+    The sort uses three tiebreakers in order: priority number (ascending), arrival time (`tiempoLlegada`, ascending), then process `id` (ascending).
+
+    ```c
+    int compararPorPrioridad(const void *a, const void *b)
+    {
+        const Proceso *p1 = (const Proceso *)a;
+        const Proceso *p2 = (const Proceso *)b;
+
+        int diffPrioridad = (p1->prioridad > p2->prioridad)
+                          - (p1->prioridad < p2->prioridad);
+        if (diffPrioridad != 0)
+            return diffPrioridad;
+
+        int diffLlegada = (p1->tiempoLlegada > p2->tiempoLlegada)
+                        - (p1->tiempoLlegada < p2->tiempoLlegada);
+        if (diffLlegada != 0)
+            return diffLlegada;
+
+        return (p1->id > p2->id) - (p1->id < p2->id);
+    }
+    ```
+
+    **CLI usage:**
+
+    ```bash
+    ./planificador prioridad <archivo.bin>
+    ```
+
+    **Output file:** `prioridad_procesos.csv`
+  </Tab>
+  <Tab title="Preemptive with aging">
+    The preemptive mode runs a tick-by-tick simulation. At each tick it re-evaluates which process should run, and it can preempt the current process if a higher-priority one becomes ready. Aging gradually raises the priority of waiting processes to prevent starvation.
+
+    ```c
+    void planificarPrioridadesPreemptive(procesos_t* procesos, const char* outputPath);
+    ```
+
+    Aging applies every 20 ticks a process has been waiting: if the process's priority is greater than 0, it decrements by 1 (raising its effective priority). This ensures that no process waits forever regardless of its initial priority.
+
+    When the running process changes, the scheduler writes a `RunFrame` entry to the output CSV recording the process id, arrival time, start tick, end tick, and duration of that execution slice.
+
+    **CLI usage:**
+
+    ```bash
+    ./planificador -p prioridad <archivo.bin>
+    ```
+
+    **Output file:** `prioridad_preemptive_procesos.csv`
+
+    <Warning>
+    The preemptive mode writes CSV output frame-by-frame during simulation. Each row represents a single uninterrupted execution slice, not the full burst of a process. A process with multiple preemptions will appear on multiple rows.
+    </Warning>
+  </Tab>
+</Tabs>
+
+## How aging works
+
+Aging prevents starvation by incrementally increasing the priority of processes that have been waiting a long time. Every `PRIORITY_TICK` (20) system ticks that a process waits without running, its priority value decreases by 1. Since lower values mean higher priority, this makes long-waiting processes progressively more likely to be selected next.
+
+```c
+static const int PRIORITY_TICK = 20;
+
+// For each process:
+int diff = (int)context->time - p->tiempoLlegada;
+int modulo = diff % PRIORITY_TICK;
+if (p->prioridad != 0 && modulo == 0)
+{
+    p->prioridad--;
+}
+```
+
+After adjusting priorities, the scheduler re-sorts the process list and updates its internal context pointer to track where the previously running process moved in the new ordering.
+
+## Output files
+
+Both modes write CSV files with the same columns:
+
+| Column | Description |
+|---|---|
+| `ID Proceso` | Process identifier |
+| `Tiempo de Llegada` | Arrival time |
+| `Duración de la Ráfaga` | Burst duration (or slice duration in preemptive mode) |
+| `Inicio de Ejecución` | Start time of this execution slice |
+| `Fin de Ejecución` | End time of this execution slice |
+
+## Pros and cons
+
+**Advantages**
+
+- Respects process importance — critical processes run before less important ones.
+- The preemptive mode with aging eliminates starvation, making it practical for real workloads.
+- Preemptive mode adapts dynamically; a newly arriving high-priority process interrupts lower-priority work immediately.
+
+**Disadvantages**
+
+- Without aging, low-priority processes can starve indefinitely in a busy system.
+- The preemptive simulation is significantly more complex than the non-preemptive sort.
+- Priority assignment is external to the scheduler; poor priority design can degrade performance.
+
+<Tip>
+Use the `-o` flag to write output to a custom directory when running both modes in the same session, so their CSV files do not collide:
+
+```bash
+./planificador -o ./data/np  prioridad           procesos.bin
+./planificador -o ./data/p  -p prioridad          procesos.bin
+```
+</Tip>
